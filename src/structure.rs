@@ -45,7 +45,7 @@ impl FieldLayout {
     }
 }
 
-/// A declaration-order structure with field offsets and trailing padding.
+/// A declaration-order structure with field offsets and optional trailing padding.
 ///
 /// An empty structure has size zero and alignment one unless explicitly aligned.
 /// This is a layout convention, not a claim about empty structures in C or C++.
@@ -62,12 +62,12 @@ impl StructLayout {
         StructLayoutBuilder::default()
     }
 
-    /// Returns the complete layout, suitable for nesting or repetition.
+    /// Returns the layout with the chosen extent. Repetition uses an aligned stride.
     pub const fn layout(&self) -> Layout {
         self.layout
     }
 
-    /// Returns the size including trailing padding.
+    /// Returns the size including any trailing padding.
     pub const fn size(&self) -> u64 {
         self.layout.size()
     }
@@ -147,6 +147,21 @@ impl StructLayoutBuilder {
     ///
     /// Returns an error for invalid alignment, duplicate names, or overflow.
     pub fn build(self) -> Result<StructLayout, LayoutError> {
+        let mut record = self.build_unpadded()?;
+        let padded = record.layout.pad_to_align()?;
+        record.tail_padding = padded.size() - record.size();
+        record.layout = padded;
+        Ok(record)
+    }
+
+    /// Ends the record at the last field, without rounding its size to alignment.
+    ///
+    /// Field placement and aggregate alignment are the same as for [`Self::build`].
+    /// A following field in an outer structure can use the omitted tail bytes.
+    /// [`Layout::repeat`] still rounds each element's stride to alignment.
+    ///
+    /// Returns an error for invalid alignment, duplicate names, or field overflow.
+    pub fn build_unpadded(self) -> Result<StructLayout, LayoutError> {
         let mut layout = Layout::new(0, self.align)?;
         if let Some(pack) = self.pack {
             Layout::new(0, pack)?;
@@ -167,11 +182,10 @@ impl StructLayoutBuilder {
             });
             layout = combined;
         }
-        let padded = layout.pad_to_align()?;
         Ok(StructLayout {
-            layout: padded,
+            layout,
             fields,
-            tail_padding: padded.size() - layout.size(),
+            tail_padding: 0,
         })
     }
 }

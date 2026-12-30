@@ -72,6 +72,13 @@ Fields retain declaration order. Duplicate names are errors; unknown names
 return `None`. `header.layout()` can be nested in another structure or repeated
 as an array.
 
+If a format ends the record immediately after the last field, use
+`.build_unpadded()?` instead of `.build()?`. The header above keeps offsets
+`0, 4, 8` and alignment `4`, but has an encoded extent of `10` bytes and no tail
+padding. When nested, a one-byte field can follow it at offset `10` instead of
+`12`. Repetition is different: `header.layout().repeat(2)?` still returns a
+`12`-byte stride and a `24`-byte array for either header.
+
 For byte-packed wire formats, use `.packed(1)` on the builder: this header then
 has offsets `0, 1, 5`, size `7`, and alignment `1`. A larger power-of-two packing
 value caps field alignment at that value. `.align(n)` imposes a minimum aggregate

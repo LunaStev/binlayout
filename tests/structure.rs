@@ -35,6 +35,57 @@ fn header_offsets_padding_and_lookup() {
 }
 
 #[test]
+fn unpadded_header_keeps_offsets_but_not_tail_padding() {
+    let header = header_builder().build_unpadded().unwrap();
+    assert_eq!(header.fields(), header_builder().build().unwrap().fields());
+    assert_eq!((header.size(), header.align()), (10, 4));
+    assert_eq!(header.tail_padding(), 0);
+
+    let (array, stride) = header.layout().repeat(2).unwrap();
+    assert_eq!((array.size(), stride), (24, 12));
+
+    let outer = StructLayout::builder()
+        .field("header", header.layout())
+        .field("next", Layout::new(1, 1).unwrap())
+        .build()
+        .unwrap();
+    assert_eq!(outer.offset("next"), Some(10));
+    assert_eq!(outer.size(), 12);
+}
+
+#[test]
+fn unpadded_records_respect_packing_and_explicit_alignment() {
+    let empty = StructLayout::builder().align(8).build_unpadded().unwrap();
+    assert_eq!((empty.size(), empty.align()), (0, 8));
+
+    let packed = header_builder()
+        .packed(1)
+        .align(8)
+        .build_unpadded()
+        .unwrap();
+    assert_eq!(packed.offset("length"), Some(1));
+    assert_eq!(packed.offset("flags"), Some(5));
+    assert_eq!((packed.size(), packed.align()), (7, 8));
+    assert_eq!(packed.tail_padding(), 0);
+}
+
+#[test]
+fn unpadded_records_only_skip_overflow_in_final_padding() {
+    let full = StructLayout::builder()
+        .align(2)
+        .field("data", Layout::new(u64::MAX, 1).unwrap());
+    assert_eq!(full.clone().build(), Err(LayoutError::Overflow));
+    let record = full.clone().build_unpadded().unwrap();
+    assert_eq!(record.size(), u64::MAX);
+    assert_eq!(record.layout().repeat(1), Err(LayoutError::Overflow));
+    assert_eq!(
+        full.field("extra", Layout::new(1, 1).unwrap())
+            .build_unpadded(),
+        Err(LayoutError::Overflow)
+    );
+}
+
+#[test]
 fn byte_packed_header() {
     let header = header_builder().packed(1).build().unwrap();
     assert_eq!((header.size(), header.align()), (7, 1));
